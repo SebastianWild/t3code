@@ -194,4 +194,44 @@ describe("serverSettings helpers", () => {
       config: { homePath: "~/.codex" },
     });
   });
+
+  it("replaces browserOpenTargets arrays so omitted targets are removed", () => {
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      browserOpenTargets: [
+        {
+          id: "vscode-web" as never,
+          label: "VS Code Web",
+          urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+          enabled: true,
+        },
+        {
+          id: "cursor-web" as never,
+          label: "Cursor Web",
+          urlTemplate: "https://cursor.example.com/workspace/{workspaceBasename}",
+          enabled: true,
+        },
+      ],
+    };
+
+    expect(
+      applyServerSettingsPatch(current, {
+        browserOpenTargets: [
+          {
+            id: "vscode-web" as never,
+            label: "VS Code Web",
+            urlTemplate: "https://code.example.com/workspace/{workspaceBasename}",
+            enabled: false,
+          },
+        ],
+      }).browserOpenTargets,
+    ).toEqual([
+      {
+        id: "vscode-web",
+        label: "VS Code Web",
+        urlTemplate: "https://code.example.com/workspace/{workspaceBasename}",
+        enabled: false,
+      },
+    ]);
+  });
 });

@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  type BrowserOpenTargetSnapshot,
   type EditorId,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -33,6 +34,7 @@ interface PrimaryServerState {
 }
 
 const EMPTY_AVAILABLE_EDITORS: ReadonlyArray<EditorId> = [];
+const EMPTY_BROWSER_OPEN_TARGETS: ReadonlyArray<BrowserOpenTargetSnapshot> = [];
 const EMPTY_SERVER_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 const EMPTY_PRIMARY_SERVER_STATE: PrimaryServerState = {
   config: null,
@@ -89,6 +91,11 @@ export const primaryServerAvailableEditorsAtom = Atom.make(
   (get): ReadonlyArray<EditorId> =>
     get(primaryServerConfigAtom)?.availableEditors ?? EMPTY_AVAILABLE_EDITORS,
 ).pipe(Atom.withLabel("web-primary-server-available-editors"));
+
+export const primaryServerBrowserOpenTargetsAtom = Atom.make(
+  (get): ReadonlyArray<BrowserOpenTargetSnapshot> =>
+    get(primaryServerConfigAtom)?.browserOpenTargets ?? EMPTY_BROWSER_OPEN_TARGETS,
+).pipe(Atom.withLabel("web-primary-server-browser-open-targets"));
 
 export const primaryServerKeybindingsConfigPathAtom = Atom.make(
   (get): string | null => get(primaryServerConfigAtom)?.keybindingsConfigPath ?? null,

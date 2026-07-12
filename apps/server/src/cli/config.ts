@@ -1,6 +1,12 @@
 import * as NetService from "@t3tools/shared/Net";
 import { parsePersistedServerObservabilitySettings } from "@t3tools/shared/serverSettings";
-import { DesktopBackendBootstrap, PortSchema } from "@t3tools/contracts";
+import {
+  BrowserOpenTargetSnapshot,
+  BrowserOpenTargetId,
+  BrowserOpenTargetUrlTemplate,
+  DesktopBackendBootstrap,
+  PortSchema,
+} from "@t3tools/contracts";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -128,6 +134,10 @@ const EnvServerConfig = Config.all({
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
+  vscodeWebUrlTemplate: Config.string("T3CODE_VSCODE_WEB_URL_TEMPLATE").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
 });
 
 export interface CliServerFlags {
@@ -184,6 +194,14 @@ export const authLocationFlags = sharedServerLocationFlags;
 const resolveOptionPrecedence = <Value>(
   ...values: ReadonlyArray<Option.Option<Value>>
 ): Option.Option<Value> => Option.firstSomeOf(values);
+
+const decodeBrowserOpenTargetUrlTemplateOption = Schema.decodeUnknownOption(
+  BrowserOpenTargetUrlTemplate,
+);
+
+function normalizeVsCodeWebUrlTemplate(rawTemplate: string | undefined): string | undefined {
+  return Option.getOrUndefined(decodeBrowserOpenTargetUrlTemplateOption(rawTemplate));
+}
 
 const loadPersistedObservabilitySettings = Effect.fn(function* (settingsPath: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -332,6 +350,23 @@ export const resolveServerConfig = (
       () => (mode === "desktop" ? "127.0.0.1" : undefined),
     );
     const logLevel = Option.getOrElse(cliLogLevel, () => env.logLevel);
+    const vscodeWebUrlTemplate = normalizeVsCodeWebUrlTemplate(env.vscodeWebUrlTemplate);
+    if (env.vscodeWebUrlTemplate !== undefined && vscodeWebUrlTemplate === undefined) {
+      yield* Effect.logWarning("Ignoring invalid T3CODE_VSCODE_WEB_URL_TEMPLATE", {
+        value: env.vscodeWebUrlTemplate,
+      });
+    }
+    const environmentBrowserOpenTarget =
+      vscodeWebUrlTemplate === undefined
+        ? undefined
+        : ({
+            kind: "browser-url",
+            id: BrowserOpenTargetId.make("vscode-web"),
+            label: "VS Code Web",
+            urlTemplate: vscodeWebUrlTemplate,
+            source: "environment",
+            readonly: true,
+          } satisfies BrowserOpenTargetSnapshot);
 
     const config: ServerConfig.ServerConfig["Service"] = {
       logLevel,
@@ -366,6 +401,7 @@ export const resolveServerConfig = (
       logWebSocketEvents,
       tailscaleServeEnabled,
       tailscaleServePort,
+      ...(environmentBrowserOpenTarget !== undefined ? { environmentBrowserOpenTarget } : {}),
     };
 
     return config;

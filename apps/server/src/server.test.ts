@@ -4259,6 +4259,11 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
         assert.deepEqual(first.config.keybindings, []);
         assert.deepEqual(first.config.issues, []);
         assert.deepEqual(first.config.providers, providers);
+        assert.deepEqual(first.config.browserOpenTargets, []);
+        assert.equal(
+          (first.config.availableEditors as ReadonlyArray<string>).includes("vscode-web"),
+          false,
+        );
         assert.equal(first.config.observability.logsDirectoryPath.endsWith("/logs"), true);
         assert.equal(first.config.observability.localTracingEnabled, true);
         assert.equal(first.config.observability.otlpTracesUrl, "http://localhost:4318/v1/traces");
@@ -4272,6 +4277,157 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
         type: "keybindingsUpdated",
         payload: { keybindings: [], issues: [] },
       });
+    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect("advertises VS Code Web when a URL template is configured", () =>
+    Effect.gen(function* () {
+      yield* buildAppUnderTest({
+        config: {
+          environmentBrowserOpenTarget: {
+            kind: "browser-url",
+            id: "vscode-web" as never,
+            label: "VS Code Web",
+            urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+            source: "environment",
+            readonly: true,
+          },
+        },
+        layers: {
+          externalLauncher: {
+            resolveAvailableEditors: () => Effect.succeed(["vscode"]),
+          },
+        },
+      });
+
+      const wsUrl = yield* getWsServerUrl("/ws");
+      const event = yield* Effect.scoped(
+        withWsRpcClient(wsUrl, (client) =>
+          client[WS_METHODS.subscribeServerConfig]({}).pipe(Stream.take(1), Stream.runHead),
+        ),
+      );
+
+      assert.equal(Option.isSome(event), true);
+      const snapshot = Option.getOrThrow(event);
+      assert.equal(snapshot.type, "snapshot");
+      if (snapshot.type === "snapshot") {
+        assert.deepEqual(snapshot.config.browserOpenTargets, [
+          {
+            kind: "browser-url",
+            id: "vscode-web" as never,
+            label: "VS Code Web",
+            urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+            source: "environment",
+            readonly: true,
+          },
+        ]);
+        assert.deepEqual(snapshot.config.availableEditors, ["vscode"]);
+      }
+    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect("advertises enabled browser open targets from server settings", () =>
+    Effect.gen(function* () {
+      const settings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        browserOpenTargets: [
+          {
+            id: "code-server" as never,
+            label: "code-server",
+            urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+            enabled: true,
+          },
+          {
+            id: "disabled-target" as never,
+            label: "Disabled target",
+            urlTemplate: "https://disabled.example.com/?folder={workspacePathEncoded}",
+            enabled: false,
+          },
+        ],
+      };
+      yield* buildAppUnderTest({
+        layers: {
+          serverSettings: {
+            getSettings: Effect.succeed(settings),
+          },
+        },
+      });
+
+      const wsUrl = yield* getWsServerUrl("/ws");
+      const event = yield* Effect.scoped(
+        withWsRpcClient(wsUrl, (client) =>
+          client[WS_METHODS.subscribeServerConfig]({}).pipe(Stream.take(1), Stream.runHead),
+        ),
+      );
+
+      const snapshot = Option.getOrThrow(event);
+      assert.equal(snapshot.type, "snapshot");
+      if (snapshot.type === "snapshot") {
+        assert.deepEqual(snapshot.config.browserOpenTargets, [
+          {
+            kind: "browser-url",
+            id: "code-server" as never,
+            label: "code-server",
+            urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+            source: "settings",
+          },
+        ]);
+      }
+    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect("lets environment browser targets win over conflicting settings targets", () =>
+    Effect.gen(function* () {
+      const settings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        browserOpenTargets: [
+          {
+            id: "vscode-web" as never,
+            label: "Settings VS Code Web",
+            urlTemplate: "https://settings.example.com/?folder={workspacePathEncoded}",
+            enabled: true,
+          },
+        ],
+      };
+      yield* buildAppUnderTest({
+        config: {
+          environmentBrowserOpenTarget: {
+            kind: "browser-url",
+            id: "vscode-web" as never,
+            label: "VS Code Web",
+            urlTemplate: "https://env.example.com/?folder={workspacePathEncoded}",
+            source: "environment",
+            readonly: true,
+          },
+        },
+        layers: {
+          serverSettings: {
+            getSettings: Effect.succeed(settings),
+          },
+        },
+      });
+
+      const wsUrl = yield* getWsServerUrl("/ws");
+      const event = yield* Effect.scoped(
+        withWsRpcClient(wsUrl, (client) =>
+          client[WS_METHODS.subscribeServerConfig]({}).pipe(Stream.take(1), Stream.runHead),
+        ),
+      );
+
+      const snapshot = Option.getOrThrow(event);
+      assert.equal(snapshot.type, "snapshot");
+      if (snapshot.type === "snapshot") {
+        assert.deepEqual(snapshot.config.browserOpenTargets, [
+          {
+            kind: "browser-url",
+            id: "vscode-web" as never,
+            label: "VS Code Web",
+            urlTemplate: "https://env.example.com/?folder={workspacePathEncoded}",
+            source: "environment",
+            readonly: true,
+          },
+        ]);
+      }
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
 

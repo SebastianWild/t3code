@@ -92,6 +92,8 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
                   T3CODE_NO_BROWSER: "true",
                   T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
                   T3CODE_LOG_WS_EVENTS: "true",
+                  T3CODE_VSCODE_WEB_URL_TEMPLATE:
+                    "https://code.example.com/?folder={workspacePathEncoded}",
                 },
               }),
             ),
@@ -118,7 +120,87 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         logWebSocketEvents: true,
         tailscaleServeEnabled: false,
         tailscaleServePort: 443,
+        environmentBrowserOpenTarget: {
+          kind: "browser-url",
+          id: "vscode-web" as never,
+          label: "VS Code Web",
+          urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+          source: "environment",
+          readonly: true,
+        },
       });
+    }),
+  );
+
+  it.effect("ignores blank and invalid VS Code Web URL templates", () =>
+    Effect.gen(function* () {
+      const { join } = yield* Path.Path;
+      const baseDir = join(NodeOS.tmpdir(), "t3-cli-config-vscode-web-invalid");
+
+      const blank = yield* resolveServerConfig(
+        {
+          mode: Option.some("web"),
+          port: Option.some(8788),
+          host: Option.none(),
+          baseDir: Option.some(baseDir),
+          cwd: Option.none(),
+          devUrl: Option.none(),
+          noBrowser: Option.none(),
+          bootstrapFd: Option.none(),
+          autoBootstrapProjectFromCwd: Option.none(),
+          logWebSocketEvents: Option.none(),
+          tailscaleServeEnabled: Option.none(),
+          tailscaleServePort: Option.none(),
+        },
+        Option.none(),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  T3CODE_VSCODE_WEB_URL_TEMPLATE: "   ",
+                },
+              }),
+            ),
+            NetService.layer,
+          ),
+        ),
+      );
+
+      const invalid = yield* resolveServerConfig(
+        {
+          mode: Option.some("web"),
+          port: Option.some(8789),
+          host: Option.none(),
+          baseDir: Option.some(join(NodeOS.tmpdir(), "t3-cli-config-vscode-web-invalid-url")),
+          cwd: Option.none(),
+          devUrl: Option.none(),
+          noBrowser: Option.none(),
+          bootstrapFd: Option.none(),
+          autoBootstrapProjectFromCwd: Option.none(),
+          logWebSocketEvents: Option.none(),
+          tailscaleServeEnabled: Option.none(),
+          tailscaleServePort: Option.none(),
+        },
+        Option.none(),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  T3CODE_VSCODE_WEB_URL_TEMPLATE: "not a url",
+                },
+              }),
+            ),
+            NetService.layer,
+          ),
+        ),
+      );
+
+      expect(blank.environmentBrowserOpenTarget).toBeUndefined();
+      expect(invalid.environmentBrowserOpenTarget).toBeUndefined();
     }),
   );
 

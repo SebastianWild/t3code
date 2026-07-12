@@ -123,7 +123,7 @@ function parseTargetPathAndPosition(target: string): Option.Option<TargetPathAnd
 }
 
 function resolveCommandEditorArgs(
-  editor: (typeof EDITORS)[number],
+  editor: Extract<(typeof EDITORS)[number], { readonly kind: "command" }>,
   target: string,
 ): ReadonlyArray<string> {
   const parsedTarget = parseTargetPathAndPosition(target);
@@ -150,7 +150,7 @@ function resolveCommandEditorArgs(
 }
 
 function resolveEditorArgs(
-  editor: (typeof EDITORS)[number],
+  editor: Extract<(typeof EDITORS)[number], { readonly kind: "command" }>,
   target: string,
 ): ReadonlyArray<string> {
   const baseArgs = "baseArgs" in editor ? editor.baseArgs : [];
@@ -267,7 +267,7 @@ const buildAvailableEditors = Effect.fn("externalLauncher.buildAvailableEditors"
   const available: EditorId[] = [];
 
   for (const editor of EDITORS) {
-    if (editor.commands === null) {
+    if (editor.kind === "file-manager") {
       const command = fileManagerCommandForPlatform(platform);
       if (yield* isCommandAvailable(command, { env })) {
         available.push(editor.id);
@@ -335,7 +335,7 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
     return yield* new ExternalLauncherUnknownEditorError({ editor: input.editor });
   }
 
-  if (editorDef.commands) {
+  if (editorDef.kind === "command") {
     const command = Option.getOrElse(
       yield* resolveAvailableCommand(editorDef.commands, env),
       () => editorDef.commands[0],
@@ -348,7 +348,7 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
     };
   }
 
-  if (editorDef.id !== "file-manager") {
+  if (editorDef.kind !== "file-manager") {
     return yield* new ExternalLauncherUnsupportedEditorError({ editor: input.editor });
   }
 

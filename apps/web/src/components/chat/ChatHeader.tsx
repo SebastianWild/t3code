@@ -1,4 +1,5 @@
 import {
+  type BrowserOpenTargetSnapshot,
   type EnvironmentId,
   type EditorId,
   type ProjectScript,
@@ -29,6 +30,7 @@ interface ChatHeaderProps {
   preferredScriptId: string | null;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
+  browserOpenTargets: ReadonlyArray<BrowserOpenTargetSnapshot>;
   rightPanelOpen: boolean;
   gitCwd: string | null;
   onRunProjectScript: (script: ProjectScript) => void;
@@ -63,6 +65,7 @@ export const ChatHeader = memo(function ChatHeader({
   preferredScriptId,
   keybindings,
   availableEditors,
+  browserOpenTargets,
   rightPanelOpen,
   gitCwd,
   onRunProjectScript,
@@ -116,6 +119,7 @@ export const ChatHeader = memo(function ChatHeader({
             environmentId={activeThreadEnvironmentId}
             keybindings={keybindings}
             availableEditors={availableEditors}
+            browserOpenTargets={browserOpenTargets}
             openInCwd={openInCwd}
           />
         )}

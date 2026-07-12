@@ -30,6 +30,7 @@ import {
 
 const CONFIG = {
   availableEditors: [],
+  browserOpenTargets: [],
   issues: [],
   keybindings: {},
   keybindingsConfigPath: null,

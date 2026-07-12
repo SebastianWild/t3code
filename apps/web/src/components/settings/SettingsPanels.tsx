@@ -1,9 +1,19 @@
-import { ArchiveIcon, ArchiveX, LoaderIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArchiveX,
+  LoaderIcon,
+  PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   defaultInstanceIdForDriver,
+  BrowserOpenTarget,
+  type BrowserOpenTarget as BrowserOpenTargetValue,
   type DesktopUpdateChannel,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
@@ -51,6 +61,7 @@ import {
 } from "../../providerInstances";
 import { ensureLocalApi, readLocalApi } from "../../localApi";
 import {
+  primaryServerBrowserOpenTargetsAtom,
   primaryServerObservabilityAtom,
   primaryServerProvidersAtom,
   serverEnvironment,
@@ -61,8 +72,10 @@ import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { formatRelativeTime, formatRelativeTimeLabel } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
+import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
@@ -88,6 +101,8 @@ import {
 } from "./settingsLayout";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { resolveBrowserOpenTargetUrl } from "../../browser/openTargetUrl";
+import * as Schema from "effect/Schema";
 
 const THEME_OPTIONS = [
   {
@@ -474,6 +489,316 @@ export function useSettingsRestore(onRestored?: () => void) {
     changedSettingLabels,
     restoreDefaults,
   };
+}
+
+const OPEN_TARGET_SAMPLE_WORKSPACE = "/home/sebastian/projects/t3code";
+
+const OPEN_TARGET_PRESETS = [
+  {
+    label: "VS Code Web / code-server",
+    template: "https://code.example.com/?folder={workspacePathEncoded}",
+  },
+  {
+    label: "OpenVSCode Server",
+    template: "https://code.example.com/?folder={workspacePathEncoded}",
+  },
+  {
+    label: "Workspace by basename",
+    template: "https://code.example.com/workspace/{workspaceBasename}",
+  },
+] as const;
+
+type OpenTargetFormState = {
+  readonly editingId: string | null;
+  readonly label: string;
+  readonly urlTemplate: string;
+  readonly enabled: boolean;
+};
+
+const emptyOpenTargetForm = (): OpenTargetFormState => ({
+  editingId: null,
+  label: "",
+  urlTemplate: "",
+  enabled: true,
+});
+
+const decodeBrowserOpenTarget = Schema.decodeUnknownSync(BrowserOpenTarget);
+
+function slugifyOpenTargetId(label: string): string {
+  const slug = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const normalized = /^[a-z]/.test(slug) ? slug : `target-${slug}`;
+  return normalized.slice(0, 48) || "open-target";
+}
+
+function uniqueOpenTargetId(label: string, targets: ReadonlyArray<BrowserOpenTargetValue>): string {
+  const base = slugifyOpenTargetId(label);
+  const taken = new Set<string>(targets.map((target) => target.id));
+  if (!taken.has(base)) return base;
+  for (let index = 2; index < 100; index += 1) {
+    const candidate = `${base}-${index}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return `${base}-${Date.now().toString(36)}`;
+}
+
+function validateOpenTargetForm(
+  form: OpenTargetFormState,
+  existingTargets: ReadonlyArray<BrowserOpenTargetValue>,
+): BrowserOpenTargetValue | Error {
+  const id = form.editingId ?? uniqueOpenTargetId(form.label, existingTargets);
+  try {
+    return decodeBrowserOpenTarget({
+      id,
+      label: form.label,
+      urlTemplate: form.urlTemplate,
+      enabled: form.enabled,
+    });
+  } catch (error) {
+    return error instanceof Error ? error : new Error("Invalid browser open target.");
+  }
+}
+
+function OpenTargetsSettings() {
+  const settings = usePrimarySettings();
+  const updateSettings = useUpdatePrimarySettings();
+  const publishedTargets = useAtomValue(primaryServerBrowserOpenTargetsAtom);
+  const environmentTargets = publishedTargets.filter((target) => target.source === "environment");
+  const [form, setForm] = useState<OpenTargetFormState | null>(null);
+  const previewUrl = useMemo(() => {
+    if (!form?.urlTemplate.trim()) return null;
+    try {
+      return resolveBrowserOpenTargetUrl(form.urlTemplate, {
+        workspacePath: OPEN_TARGET_SAMPLE_WORKSPACE,
+      });
+    } catch {
+      return null;
+    }
+  }, [form]);
+
+  const updateTargets = useCallback(
+    (browserOpenTargets: ReadonlyArray<BrowserOpenTargetValue>) => {
+      updateSettings({ browserOpenTargets: [...browserOpenTargets] });
+    },
+    [updateSettings],
+  );
+
+  const saveForm = useCallback(() => {
+    if (!form) return;
+    const decoded = validateOpenTargetForm(form, settings.browserOpenTargets);
+    if (decoded instanceof Error) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Invalid open target",
+          description: decoded.message,
+        }),
+      );
+      return;
+    }
+
+    const duplicate = settings.browserOpenTargets.some(
+      (target) => target.id === decoded.id && target.id !== form.editingId,
+    );
+    if (duplicate || environmentTargets.some((target) => target.id === decoded.id)) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Duplicate open target",
+          description: "Open target IDs must be unique.",
+        }),
+      );
+      return;
+    }
+
+    const nextTargets =
+      form.editingId === null
+        ? [...settings.browserOpenTargets, decoded]
+        : settings.browserOpenTargets.map((target) =>
+            target.id === form.editingId ? decoded : target,
+          );
+    updateTargets(nextTargets);
+    setForm(null);
+  }, [environmentTargets, form, settings.browserOpenTargets, updateTargets]);
+
+  const startEdit = useCallback((target: BrowserOpenTargetValue) => {
+    setForm({
+      editingId: target.id,
+      label: target.label,
+      urlTemplate: target.urlTemplate,
+      enabled: target.enabled,
+    });
+  }, []);
+
+  const removeTarget = useCallback(
+    (targetId: string) => {
+      updateTargets(settings.browserOpenTargets.filter((target) => target.id !== targetId));
+      if (form?.editingId === targetId) setForm(null);
+    },
+    [form?.editingId, settings.browserOpenTargets, updateTargets],
+  );
+
+  const toggleTarget = useCallback(
+    (targetId: string, enabled: boolean) => {
+      updateTargets(
+        settings.browserOpenTargets.map((target) =>
+          target.id === targetId ? { ...target, enabled } : target,
+        ),
+      );
+    },
+    [settings.browserOpenTargets, updateTargets],
+  );
+
+  return (
+    <SettingsSection
+      title="Open Targets"
+      headerAction={
+        <Button size="xs" variant="outline" onClick={() => setForm(emptyOpenTargetForm())}>
+          <PlusIcon className="size-3.5" />
+          Add Target
+        </Button>
+      }
+    >
+      <SettingsRow
+        title="Browser URL targets"
+        description="Configure web-based editors opened by the top-right Open picker."
+      >
+        <div className="mt-3 space-y-2 pb-4">
+          {[...environmentTargets, ...settings.browserOpenTargets].length === 0 ? (
+            <p className="rounded-md border border-dashed px-3 py-3 text-xs text-muted-foreground">
+              No browser URL targets configured.
+            </p>
+          ) : null}
+          {environmentTargets.map((target) => (
+            <div
+              key={`env:${target.id}`}
+              className="flex items-center gap-3 rounded-md border bg-muted/30 px-3 py-2"
+            >
+              <Switch checked disabled aria-label={`${target.label} enabled`} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  <span className="truncate">{target.label}</span>
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                    env
+                  </span>
+                </div>
+                <div className="truncate font-mono text-[11px] text-muted-foreground">
+                  {target.urlTemplate}
+                </div>
+              </div>
+            </div>
+          ))}
+          {settings.browserOpenTargets.map((target) => (
+            <div key={target.id} className="flex items-center gap-3 rounded-md border px-3 py-2">
+              <Switch
+                checked={target.enabled}
+                aria-label={`${target.label} enabled`}
+                onCheckedChange={(checked) => toggleTarget(target.id, Boolean(checked))}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{target.label}</div>
+                <div className="truncate font-mono text-[11px] text-muted-foreground">
+                  {target.urlTemplate}
+                </div>
+              </div>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Edit ${target.label}`}
+                onClick={() => startEdit(target)}
+              >
+                <PencilIcon className="size-3.5" />
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Delete ${target.label}`}
+                onClick={() => removeTarget(target.id)}
+              >
+                <Trash2Icon className="size-3.5" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      </SettingsRow>
+      {form ? (
+        <SettingsRow
+          title={form.editingId ? "Edit target" : "Add target"}
+          description="Use placeholders to route the current workspace or selected file into the URL."
+        >
+          <div className="mt-3 space-y-3 pb-4">
+            <div className="flex flex-wrap gap-2">
+              {OPEN_TARGET_PRESETS.map((preset) => (
+                <Button
+                  key={preset.label}
+                  size="xs"
+                  variant="outline"
+                  onClick={() =>
+                    setForm((current) =>
+                      current
+                        ? { ...current, label: preset.label, urlTemplate: preset.template }
+                        : current,
+                    )
+                  }
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <Input
+                value={form.label}
+                placeholder="VS Code Web"
+                aria-label="Open target label"
+                onValueChange={(value) =>
+                  setForm((current) => (current ? { ...current, label: value } : current))
+                }
+              />
+              <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch
+                  checked={form.enabled}
+                  onCheckedChange={(checked) =>
+                    setForm((current) =>
+                      current ? { ...current, enabled: Boolean(checked) } : current,
+                    )
+                  }
+                />
+                Enabled
+              </label>
+            </div>
+            <Textarea
+              value={form.urlTemplate}
+              placeholder="https://code.example.com/?folder={workspacePathEncoded}"
+              aria-label="Open target URL template"
+              rows={3}
+              onChange={(event) =>
+                setForm((current) =>
+                  current ? { ...current, urlTemplate: event.currentTarget.value } : current,
+                )
+              }
+            />
+            <div className="rounded-md bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+              <div className="font-medium text-foreground/70">Preview</div>
+              <div className="mt-1 break-all font-mono">
+                {previewUrl ?? "Enter a valid absolute URL template."}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setForm(null)}>
+                Cancel
+              </Button>
+              <Button size="sm" onClick={saveForm}>
+                Save
+              </Button>
+            </div>
+          </div>
+        </SettingsRow>
+      ) : null}
+    </SettingsSection>
+  );
 }
 
 export function GeneralSettingsPanel() {
@@ -951,6 +1276,8 @@ export function GeneralSettingsPanel() {
           }
         />
       </SettingsSection>
+
+      <OpenTargetsSettings />
 
       <SettingsSection title="About">
         {isElectron || HOSTED_APP_CHANNEL ? (

@@ -87,6 +87,68 @@ describe("ServerSettings.providerInstances (slice-2 invariant)", () => {
   });
 });
 
+describe("ServerSettings.browserOpenTargets", () => {
+  it("defaults to an empty array so legacy configs without the key still decode", () => {
+    expect(DEFAULT_SERVER_SETTINGS.browserOpenTargets).toEqual([]);
+    expect(decodeServerSettings({}).browserOpenTargets).toEqual([]);
+  });
+
+  it("decodes configured browser URL targets", () => {
+    expect(
+      decodeServerSettings({
+        browserOpenTargets: [
+          {
+            id: "vscode-web",
+            label: "  VS Code Web  ",
+            urlTemplate: "  https://code.example.com/?folder={workspacePathEncoded}  ",
+            enabled: true,
+          },
+        ],
+      }).browserOpenTargets,
+    ).toEqual([
+      {
+        id: "vscode-web",
+        label: "VS Code Web",
+        urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+        enabled: true,
+      },
+    ]);
+  });
+
+  it("rejects invalid browser URL targets", () => {
+    expect(() =>
+      decodeServerSettings({
+        browserOpenTargets: [
+          {
+            id: "vscode-web",
+            label: "VS Code Web",
+            urlTemplate: "https://code.example.com/?folder={typo}",
+          },
+        ],
+      }),
+    ).toThrow();
+  });
+
+  it("rejects duplicate browser URL target IDs", () => {
+    expect(() =>
+      decodeServerSettings({
+        browserOpenTargets: [
+          {
+            id: "vscode-web",
+            label: "VS Code Web",
+            urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+          },
+          {
+            id: "vscode-web",
+            label: "VS Code Web Backup",
+            urlTemplate: "https://backup.example.com/?folder={workspacePathEncoded}",
+          },
+        ],
+      }),
+    ).toThrow();
+  });
+});
+
 describe("ServerSettings worktree defaults", () => {
   it("defaults start-from-origin off for legacy configs", () => {
     expect(decodeServerSettings({}).newWorktreesStartFromOrigin).toBe(false);
@@ -129,6 +191,31 @@ describe("ServerSettingsPatch.providerInstances", () => {
   });
 });
 
+describe("ServerSettingsPatch.browserOpenTargets", () => {
+  it("treats browserOpenTargets as an optional whole-array replacement", () => {
+    const patch = decodeServerSettingsPatch({});
+    expect(patch.browserOpenTargets).toBeUndefined();
+
+    const replacement = decodeServerSettingsPatch({
+      browserOpenTargets: [
+        {
+          id: "vscode-web",
+          label: "VS Code Web",
+          urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+        },
+      ],
+    });
+    expect(replacement.browserOpenTargets).toEqual([
+      {
+        id: "vscode-web",
+        label: "VS Code Web",
+        urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+        enabled: true,
+      },
+    ]);
+  });
+});
+
 describe("ServerSettingsPatch string normalization", () => {
   it("trims string settings while decoding patches", () => {
     const patch = decodeServerSettingsPatch({
@@ -150,6 +237,13 @@ describe("ServerSettingsPatch string normalization", () => {
           config: { homePath: "  ~/.codex-personal  " },
         },
       },
+      browserOpenTargets: [
+        {
+          id: "  vscode-web  ",
+          label: "  VS Code Web  ",
+          urlTemplate: "  https://code.example.com/?folder={workspacePathEncoded}  ",
+        },
+      ],
     });
 
     expect(patch.addProjectBaseDirectory).toBe("~/Development");
@@ -166,6 +260,12 @@ describe("ServerSettingsPatch string normalization", () => {
     expect(patch.providerInstances?.[ProviderInstanceId.make("codex_personal")]?.config).toEqual({
       homePath: "  ~/.codex-personal  ",
     });
+    expect(patch.browserOpenTargets?.[0]).toEqual({
+      id: "vscode-web",
+      label: "VS Code Web",
+      urlTemplate: "https://code.example.com/?folder={workspacePathEncoded}",
+      enabled: true,
+    });
   });
 
   it("trims encoded server settings values before validation", () => {
@@ -180,9 +280,21 @@ describe("ServerSettingsPatch string normalization", () => {
           binaryPath: "  /opt/homebrew/bin/codex  ",
         },
       },
+      browserOpenTargets: [
+        {
+          id: "vscode-web" as never,
+          label: "  VS Code Web  ",
+          urlTemplate: "  https://code.example.com/?folder={workspacePathEncoded}  ",
+          enabled: true,
+        },
+      ],
     });
 
     expect(encoded.addProjectBaseDirectory).toBe("~/Development");
     expect(encoded.providers?.codex?.binaryPath).toBe("/opt/homebrew/bin/codex");
+    expect(encoded.browserOpenTargets?.[0]?.label).toBe("VS Code Web");
+    expect(encoded.browserOpenTargets?.[0]?.urlTemplate).toBe(
+      "https://code.example.com/?folder={workspacePathEncoded}",
+    );
   });
 });

@@ -21,6 +21,7 @@ import {
   type AuthAccessStreamEvent,
   type AuthEnvironmentScope,
   AuthSessionId,
+  type BrowserOpenTargetSnapshot,
   CommandId,
   type DiscoveredLocalServerList,
   EventId,
@@ -56,6 +57,7 @@ import {
   type TerminalError,
   type TerminalEvent,
   type TerminalMetadataStreamEvent,
+  type ServerSettings as ServerSettingsContract,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -906,6 +908,43 @@ const makeWsRpcLayer = (
           );
       };
 
+      const resolveBrowserOpenTargets = (
+        settings: ServerSettingsContract,
+      ): Effect.Effect<ReadonlyArray<BrowserOpenTargetSnapshot>> =>
+        Effect.gen(function* () {
+          const targets: BrowserOpenTargetSnapshot[] = [];
+          const reservedIds = new Set<string>();
+          if (config.environmentBrowserOpenTarget !== undefined) {
+            targets.push(config.environmentBrowserOpenTarget);
+            reservedIds.add(config.environmentBrowserOpenTarget.id);
+          }
+
+          for (const target of settings.browserOpenTargets) {
+            if (!target.enabled) {
+              continue;
+            }
+
+            if (reservedIds.has(target.id)) {
+              yield* Effect.logWarning("Skipping browser open target with duplicate id", {
+                id: target.id,
+                source: "settings",
+              });
+              continue;
+            }
+
+            targets.push({
+              kind: "browser-url",
+              id: target.id,
+              label: target.label,
+              urlTemplate: target.urlTemplate,
+              source: "settings",
+            });
+            reservedIds.add(target.id);
+          }
+
+          return targets;
+        });
+
       const loadServerConfig = Effect.gen(function* () {
         const keybindingsConfig = yield* keybindings.loadConfigState;
         const providers = yield* providerRegistry.getProviders;
@@ -914,6 +953,8 @@ const makeWsRpcLayer = (
         );
         const environment = yield* serverEnvironment.getDescriptor;
         const auth = yield* serverAuth.getDescriptor();
+        const availableEditors = yield* externalLauncher.resolveAvailableEditors();
+        const browserOpenTargets = yield* resolveBrowserOpenTargets(settings);
 
         return {
           environment,
@@ -923,7 +964,8 @@ const makeWsRpcLayer = (
           keybindings: keybindingsConfig.keybindings,
           issues: keybindingsConfig.issues,
           providers,
-          availableEditors: yield* externalLauncher.resolveAvailableEditors(),
+          availableEditors,
+          browserOpenTargets,
           observability: {
             logsDirectoryPath: config.logsDir,
             localTracingEnabled: true,

@@ -1,4 +1,5 @@
 import type {
+  BrowserOpenTargetSnapshot,
   EditorId,
   EnvironmentId,
   ResolvedKeybindingsConfig,
@@ -70,6 +71,7 @@ interface FilePreviewPanelProps {
   composerDraftTarget: ScopedThreadRef | DraftId;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
+  browserOpenTargets: ReadonlyArray<BrowserOpenTargetSnapshot>;
   revealLine: number | null;
   revealRequestId: number;
   onOpenFile: (relativePath: string) => void;
@@ -615,6 +617,7 @@ export default function FilePreviewPanel({
   composerDraftTarget,
   keybindings,
   availableEditors,
+  browserOpenTargets,
   revealLine,
   revealRequestId,
   onOpenFile,
@@ -735,7 +738,10 @@ export default function FilePreviewPanel({
               environmentId={environmentId}
               keybindings={keybindings}
               availableEditors={availableEditors}
+              browserOpenTargets={browserOpenTargets}
               openInCwd={absolutePath}
+              openInWorkspacePath={cwd}
+              openInRelativePath={relativePath}
               compact
               enableShortcut={false}
             />
